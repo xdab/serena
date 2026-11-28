@@ -41,7 +41,7 @@ project_name: "serena"
 # Note that when using the JetBrains backend, language servers are not used and this list is correspondingly ignored.
 language_servers:
 - python
-- typescript
+- cpp
 
 # whether to use project's .gitignore files to ignore files
 ignore_all_files_in_gitignore: true

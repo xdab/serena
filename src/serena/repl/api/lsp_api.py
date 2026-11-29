@@ -186,28 +186,47 @@ class LspSymbolRenderer(Renderer[LspSymbol]):
 
 class LspSymbolsOverviewRenderer(LspSymbolCollectionRenderer):
     """
-    Renders a file's symbol overview, falling back to a depth-0 overview and finally symbol counts by kind
-    if the length limit is exceeded.
+    Renders a file's symbol overview, shortening over-long results by first dropping children, then
+    listing as many top-level symbols as fit, and only as a last resort replacing the listing with counts.
     """
 
     def render(self, obj: LspSymbolCollection) -> str:
         symbol_dicts = self.symbol_dicts_(obj.symbols, obj.info_by_symbol_)
         result = self._to_json(self._group(symbol_dicts))
 
+        def without_children() -> list[LanguageServerSymbol.OutputDict]:
+            stripped = [d.copy() for d in symbol_dicts]
+            for d in stripped:
+                d.pop("children", None)
+            return stripped
+
+        def make_truncated_result() -> str:
+            """List as many leading top-level symbols as fit, stating how many were left out."""
+            # `limit_length` prepends the too-long message to whatever a factory returns, so the budget for
+            # this factory is what remains after that message
+            budget = self._get_max_answer_chars() - len(TextOutputUtils.too_long_message(len(result))) - 1
+            entries = without_children()
+            for num_shown in range(len(entries), 0, -1):
+                header = f"Truncated overview: showing {num_shown} of {len(entries)} top-level symbols.\n"
+                text = header + self._to_json(self._group(entries[:num_shown]))
+                if len(text) <= budget:
+                    return text
+            return f"Truncated overview: none of the {len(entries)} top-level symbols fits the answer budget."
+
         def make_kind_counts() -> str:
             kind_names = [d.get("kind", "unknown") for d in symbol_dicts]
             return f"Symbol counts by kind:\n{self._to_json(Counter(kind_names))}"
 
-        shortened_results: list[Callable[[], str]] = [make_kind_counts]
+        # from least to most aggressive shortening; the counts are only a fallback for a single
+        # top-level symbol that does not fit on its own
+        shortened_results: list[Callable[[], str]] = []
         if self._output_params.depth > 0:
 
             def make_depth_0_result() -> str:
-                depth_0_dicts = [d.copy() for d in symbol_dicts]
-                for d in depth_0_dicts:
-                    d.pop("children", None)
-                return "Depth 0 overview:\n" + self._to_json(self._group(depth_0_dicts))
+                return "Depth 0 overview:\n" + self._to_json(self._group(without_children()))
 
-            shortened_results.insert(0, make_depth_0_result)
+            shortened_results.append(make_depth_0_result)
+        shortened_results += [make_truncated_result, make_kind_counts]
 
         return self._limit_length(result, shortened_result_factories=shortened_results)
 
@@ -301,8 +320,16 @@ class LspDiagnosticsRenderer(Renderer[LspDiagnostics]):
         return self._limit_length(self._to_json(obj.grouped.get_dict()))
 
 
-def _is_not_low_level(symbol: LanguageServerSymbol) -> bool:
-    return not symbol.is_low_level()
+_OVERVIEW_DATA_MEMBER_KINDS = frozenset({SymbolKind.Field, SymbolKind.Property, SymbolKind.EnumMember})
+"""symbol kinds which are not containers but still form the shape of a type, so an overview shows them"""
+
+
+def _is_overview_child(symbol: LanguageServerSymbol) -> bool:
+    """
+    Decides which children an overview includes: nested containers (types, methods) and the data
+    members that make up a type's shape, but not other low-level symbols such as variables.
+    """
+    return not symbol.is_low_level() or symbol.symbol_kind in _OVERVIEW_DATA_MEMBER_KINDS
 
 
 class LspApi(FacadeApi):
@@ -434,7 +461,7 @@ class LspApi(FacadeApi):
             kind=True,
             relative_path=False,
             location=False,
-            child_inclusion_predicate=_is_not_low_level,
+            child_inclusion_predicate=_is_overview_child,
         )
         renderer = LspSymbolsOverviewRenderer(self._agent, max_answer_chars, output_params, grouper=self.overview_grouper_)
         return LspSymbolCollection(symbols, renderer)

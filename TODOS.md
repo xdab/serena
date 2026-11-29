@@ -53,12 +53,12 @@ truncated answer reads as truncated. This is the reporting half of the previous 
 land independently. Critical: it is the difference between a wrong conclusion and an incomplete
 one.
 
-The rendering half already has a shape for this: every LSP renderer ends in `_limit_length`
-(`src/serena/repl/representable.py`) with `shortened_result_factories`, and
-`LspReferenceCollectionRenderer` walks grouped JSON, then references without code, then per-file
-counts, then the total count. The last fallbacks are exactly where "no references" becomes
-indistinguishable from "too many to show"; a marker naming which fallback was taken would close
-the gap without touching the search itself.
+The rendering half is already labeled: `TextOutputUtils.limit_length` prefixes every shortened
+result with "The answer is too long (N characters)", and the reference renderer names its
+fallback level (references without surrounding lines, counts per file, total count). So the
+remaining ambiguity is not in rendering but in the search itself — a request that is abandoned
+or times out and yields an empty list, which would look exactly like "no references". Unverified;
+it needs the reproduction described in the first entry.
 
 ## Recovering a stuck language server
 
@@ -72,27 +72,6 @@ it recovers a request that is already stuck rather than only a server that idles
 before designing anything new — the cheapest fix may be to make an existing tool reachable and
 effective. The wedge described in the first entry happens inside request handling rather than at
 startup, so a restart is not obviously enough; reproduce before building on the assumption.
-
-## Symbol overviews: truncation and struct members
-
-`get_symbols_overview` answers a file's functions, structs and typedefs in a few hundred
-characters, which is its main value; a 345-line header costs lines. Two complaints about it.
-First, when the answer exceeds the character budget it degrades to a per-kind count summary
-rather than a truncated listing, so the caller loses the names it asked for. Second, `depth`
-expands enum members but not struct members, so the fields of a struct that the overview just
-listed are unreachable through it.
-
-The intended shape: over-budget answers truncate a listing (start of the file, with a note that
-it was cut) instead of replacing it with counts; and `depth` expands struct members the same way
-it expands enum members. Not the intended shape: silently dropping kinds, or making the caller
-fetch each struct by name to see one field list. Critical: the truncation behavior costs a
-retry on large headers — frequent; the struct depth is a convenience.
-
-The truncation lives in `LspSymbolsOverviewRenderer.render` (`src/serena/repl/api/lsp_api.py`),
-which falls back to a depth-0 overview and then to `Counter` counts by kind. A truncating
-fallback is a factory that renders the first k top-level entries and a "showing k of n" note,
-searching for the largest k that fits — the factory receives no budget, so it has to resolve it
-via `self._get_max_answer_chars()` itself.
 
 ## Macro search
 

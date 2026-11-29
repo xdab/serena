@@ -123,8 +123,12 @@ server and may index, which far exceeds a typical MCP default of 60 s.
 - Run `PATH="$PWD/.venv/bin:$PATH" poe type-check` and targeted `pytest` runs; the full suite is
   unnecessary for a local change and pulls in language servers.
 - Prefer backend-independent tests: `test/serena/` mirrors `src/serena/`, and tests that need a
-  language server are marked and install one on first run. A change testable without an LSP should
-  be tested without one (e.g. `test/serena/repl/api/test_edit_api.py`).
+  language server are marked and **skip** when that server is unavailable, so a green local run does
+  not prove an LSP path works. A change testable without an LSP should be tested without one (e.g.
+  `test/serena/repl/api/test_edit_api.py`, `test/serena/test_code_editor_symbol_edits.py` stub the
+  editor or the retriever and drive the real code). When stubbing an abstract base such as
+  `CodeEditor`, `ty`'s `invalid-method-override` requires the stub to repeat the base parameter
+  names exactly and to implement every abstract method.
 - Re-run the install command from "Build and install from source", since the tests exercise the
   source tree but clients load the installed copy.
 - For a change that needs a real language server, boot an agent against a throwaway project outside
@@ -132,7 +136,10 @@ server and may index, which far exceeds a typical MCP default of 60 s.
   to start the server (activation alone does not). An auto-generated `.serena/project.yml` starts with
   `language_servers: []`, so it needs the language (`[cpp]`) and a `compile_flags.txt` or compilation
   database before anything resolves. Text-based tests cannot stand in for this; the symbol ranges
-  and insert positions only appear with a server running.
+  and insert positions only appear with a server running. Requests time out after
+  `DEFAULT_LS_REQUEST_TIMEOUT` (300 s) and that value is only settable in code, so a probe of a
+  suspected hang has to force a shorter one (e.g. wrapping
+  `SolidLanguageServer.set_request_timeout`) or it blocks for five minutes per call.
 - Commit only the paths touched, by name, and delete the corresponding `TODOS.md` entry — the file
   holds candidate work only, so a landed item leaves it.
 

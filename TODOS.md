@@ -104,31 +104,6 @@ Partial application is worse than refusal for an agent, which cannot reliably se
 rename and will build on it. Critical: highest in this list after the hang, because silent
 corruption survives the session.
 
-## Typedef terminators in replace_symbol_body
-
-Replacing a typedef struct's body means passing the body without the closing `;`, otherwise the
-definition ends `} menu_state_t;;`. Symmetrically, the symbol's body range for a struct excludes
-the terminator, which is why a faithful replacement cannot include it.
-
-The intended shape: the terminator is part of the typedef's body range, or both forms are
-accepted and the terminator is normalized on write. Not the intended shape: silently repairing
-a double terminator without saying so — the write should produce what the caller asked for, or
-say what it changed. Critical: small, but it makes a mechanical edit non-mechanical for the most
-common C declaration.
-
-## Comments preceding a symbol
-
-A symbol's range does not include the comment that documents it, so `insert_before_symbol`
-lands between a doc comment and the definition it documents, splitting them. This is the one
-request where the right answer may be "keep the current behavior": insertion relative to the
-symbol's own source range is defensible and existing callers may rely on it.
-
-The intended shape, if it is changed at all: the preceding comment is attached to the symbol
-when it is adjacent, or an option chooses between "before the symbol" and "before its comment".
-Open question: which scope means what for the existing tools — settle it in one place
-(`LanguageServerSymbol`'s range) rather than per tool. Critical: a wish until someone documents
-generated code with insert-before.
-
 ## Project-wide diagnostics
 
 There is a per-file and a per-symbol diagnostics call, but no folder or glob variant, so a batch

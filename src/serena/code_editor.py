@@ -111,21 +111,45 @@ class CodeEditor(Generic[TSymbol], ABC):
         """
         Replaces the body of the symbol with the given name_path in the given file.
 
+        The body may be passed with or without a trailing terminator (`;`): symbol ranges exclude it, so
+        a body that includes it would otherwise leave the original terminator behind.
+
         :param name_path: the name path of the symbol to replace.
         :param relative_file_path: the relative path of the file in which the symbol is defined.
         :param body: the new body
         """
         symbol = self._find_unique_symbol(name_path, relative_file_path)
         start_pos = symbol.get_body_start_position_or_raise()
-        end_pos = symbol.get_body_end_position_or_raise()
 
         with self.edited_file_context(relative_file_path) as edited_file:
             # make sure the replacement adds no additional newlines (before or after) - all newlines
             # and whitespace before/after should remain the same, so we strip it entirely
             body = body.strip()
 
+            end_pos = symbol.get_body_end_position_or_raise()
+            if body.endswith(";"):
+                end_pos = self._extend_past_terminator(edited_file.get_contents(), end_pos)
+
             edited_file.delete_text_between_positions(start_pos, end_pos)
             edited_file.insert_text_at_position(start_pos, body)
+
+    @staticmethod
+    def _extend_past_terminator(contents: str, end_pos: PositionInFile) -> PositionInFile:
+        """
+        Extends the given end position past a `;` which immediately follows it, ignoring blanks on the same line.
+
+        :param contents: the current contents of the file
+        :param end_pos: the end position of the symbol body as reported by the language server
+        :return: the position after the terminator, or `end_pos` unchanged if there is none
+        """
+        index = TextUtils.get_index_from_line_col(contents, end_pos.line, end_pos.col)
+        num_blanks = 0
+        while index + num_blanks < len(contents) and contents[index + num_blanks] in " \t":
+            num_blanks += 1
+        terminator_index = index + num_blanks
+        if terminator_index < len(contents) and contents[terminator_index] == ";":
+            return PositionInFile(line=end_pos.line, col=end_pos.col + num_blanks + 1)
+        return end_pos
 
     @staticmethod
     def _count_leading_newlines(text: Iterable) -> int:
@@ -187,6 +211,9 @@ class CodeEditor(Generic[TSymbol], ABC):
     def insert_before_symbol(self, name_path: str, relative_file_path: str, body: str) -> None:
         """
         Inserts content before the symbol with the given name in the given file.
+
+        A comment block directly above the symbol is treated as part of it, so the inserted content goes
+        above the block rather than between the block and the definition it documents.
         """
         symbol = self._find_unique_symbol(name_path, relative_file_path)
         symbol_start_pos = symbol.get_body_start_position_or_raise()
@@ -210,7 +237,40 @@ class CodeEditor(Generic[TSymbol], ABC):
 
         # apply edit
         with self.edited_file_context(relative_file_path) as edited_file:
+            line = self._line_of_preceding_comment_or(edited_file.get_contents(), symbol_start_pos.line)
             edited_file.insert_text_at_position(PositionInFile(line=line, col=col), body)
+
+    @staticmethod
+    def _line_of_preceding_comment_or(contents: str, symbol_line: int) -> int:
+        """
+        Determines where content inserted "before" a symbol has to go, such that a comment block documenting
+        the symbol stays with it; the symbol's own range starts at the definition, not at its documentation.
+
+        :param contents: the current contents of the file
+        :param symbol_line: the 0-based line in which the symbol's definition starts
+        :return: the line at which an adjacent comment block directly above the symbol starts, or `symbol_line`
+            if there is no such block (a blank line separates it, or the lines above are not comments)
+        """
+        lines = contents.splitlines()
+        line = symbol_line - 1
+        in_block_comment = False
+        while line >= 0:
+            stripped = lines[line].strip()
+            if stripped.startswith("//") or (stripped.startswith("/*") and stripped.endswith("*/")):
+                line -= 1
+            elif stripped.endswith("*/"):
+                in_block_comment = True
+                line -= 1
+            elif in_block_comment and stripped.startswith("*"):
+                line -= 1
+            elif in_block_comment and stripped.startswith("/*"):
+                in_block_comment = False
+                line -= 1
+            else:
+                break
+        if line == symbol_line - 1:
+            return symbol_line
+        return line + 1
 
     def insert_at_line(self, relative_path: str, line: int, content: str) -> None:
         """

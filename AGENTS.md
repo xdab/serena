@@ -127,6 +127,12 @@ server and may index, which far exceeds a typical MCP default of 60 s.
   be tested without one (e.g. `test/serena/repl/api/test_edit_api.py`).
 - Re-run the install command from "Build and install from source", since the tests exercise the
   source tree but clients load the installed copy.
+- For a change that needs a real language server, boot an agent against a throwaway project outside
+  this tree: `SerenaAgent(project=<path>, serena_config=...)`, then `agent.execute_task(lambda: None)`
+  to start the server (activation alone does not). An auto-generated `.serena/project.yml` starts with
+  `language_servers: []`, so it needs the language (`[cpp]`) and a `compile_flags.txt` or compilation
+  database before anything resolves. Text-based tests cannot stand in for this; the symbol ranges
+  and insert positions only appear with a server running.
 - Commit only the paths touched, by name, and delete the corresponding `TODOS.md` entry — the file
   holds candidate work only, so a landed item leaves it.
 

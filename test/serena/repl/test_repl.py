@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from serena.analytics import ReplFacadeMethodUsageStats
-from serena.config.serena_config import ApiInclusionDefinition
+from serena.config.serena_config import ApiInclusionDefinition, NamedApiInclusionDefinition
 from serena.language_backend import BuiltinLanguageBackend
 from serena.repl.api.edit_api import EditApi
 from serena.repl.api.lsp_api import LspApi
@@ -17,8 +17,28 @@ from serena.repl.facade import ApiScope, Facade, FacadeApi, FacadeMethodInfo, fa
 from serena.repl.repl import SerenaRepl
 from serena.session import SerenaSession
 from serena.tools import FindSymbolTool, SerenaReplTool
+from serena.tools.file_tools import DeleteLinesTool, ReplaceInFilesTool, ReplaceLinesTool
 from solidlsp.ls_config import LanguageServerId
 from test.conftest import agent_for_project_context
+
+
+class TestToolAvailability:
+    """Checks that the availability reported to prompts matches what the REPL actually exposes."""
+
+    @staticmethod
+    def _repl(*included_apis: str) -> SerenaRepl:
+        scope = ApiScope()
+        scope.process(NamedApiInclusionDefinition(name="test", included_apis=list(included_apis)))
+        stats = ReplFacadeMethodUsageStats()
+        return SerenaRepl([Facade.from_api(EditApi(MagicMock()), scope, stats=stats)], stats)
+
+    def test_enabled_non_optional_method_reports_its_tool_as_available(self) -> None:
+        assert self._repl().entrypoint.is_tool_function_available(ReplaceInFilesTool)
+
+    def test_enabled_optional_method_reports_its_tool_as_available(self) -> None:
+        repl = self._repl("edit.delete_lines")
+        assert repl.entrypoint.is_tool_function_available(DeleteLinesTool)
+        assert not repl.entrypoint.is_tool_function_available(ReplaceLinesTool)  # not included
 
 
 class TestReplExecution:

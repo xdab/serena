@@ -34,6 +34,12 @@ whether the ceiling is hit inside clangd's reference search, in the LSP client's
 symbol matcher that fans a pattern over a file set. Critical: it bites today for anyone using a
 directory scope.
 
+Where to look: requests wait on `ResponseResult.get_result` with
+`DEFAULT_LS_REQUEST_TIMEOUT` (300 s) in `src/solidlsp/ls_process.py` and raise `TimeoutError`, so
+a single slow request is loud, not silent. A session that stalls on *every* following call
+therefore points at the request-handling thread never draining the queue, not at a swallowed
+timeout — that hypothesis is unverified and needs a live language server.
+
 ## Empty result versus ceiling hit
 
 `find_referencing_symbols` and the symbol search return an empty result both when there is
@@ -47,6 +53,13 @@ truncated answer reads as truncated. This is the reporting half of the previous 
 land independently. Critical: it is the difference between a wrong conclusion and an incomplete
 one.
 
+The rendering half already has a shape for this: every LSP renderer ends in `_limit_length`
+(`src/serena/repl/representable.py`) with `shortened_result_factories`, and
+`LspReferenceCollectionRenderer` walks grouped JSON, then references without code, then per-file
+counts, then the total count. The last fallbacks are exactly where "no references" becomes
+indistinguishable from "too many to show"; a marker naming which fallback was taken would close
+the gap without touching the search itself.
+
 ## Recovering a stuck language server
 
 `RestartLanguageServerTool` exists (`src/serena/tools/symbol_tools.py`), but the report's only
@@ -57,7 +70,8 @@ wedged request.
 Open question: whether that tool is exposed under the shipped mode configuration, and whether
 it recovers a request that is already stuck rather than only a server that idles. Answer that
 before designing anything new — the cheapest fix may be to make an existing tool reachable and
-effective.
+effective. The wedge described in the first entry happens inside request handling rather than at
+startup, so a restart is not obviously enough; reproduce before building on the assumption.
 
 ## Symbol overviews: truncation and struct members
 
@@ -73,6 +87,12 @@ it was cut) instead of replacing it with counts; and `depth` expands struct memb
 it expands enum members. Not the intended shape: silently dropping kinds, or making the caller
 fetch each struct by name to see one field list. Critical: the truncation behavior costs a
 retry on large headers — frequent; the struct depth is a convenience.
+
+The truncation lives in `LspSymbolsOverviewRenderer.render` (`src/serena/repl/api/lsp_api.py`),
+which falls back to a depth-0 overview and then to `Counter` counts by kind. A truncating
+fallback is a factory that renders the first k top-level entries and a "showing k of n" note,
+searching for the largest k that fits — the factory receives no budget, so it has to resolve it
+via `self._get_max_answer_chars()` itself.
 
 ## Macro search
 
@@ -130,20 +150,6 @@ Open question: which scope means what for the existing tools — settle it in on
 (`LanguageServerSymbol`'s range) rather than per tool. Critical: a wish until someone documents
 generated code with insert-before.
 
-## Occurrence ids as data
-
-`replace_in_files` previews a bulk edit as a diff with an opaque per-occurrence id of the form
-`<path>:<index>@<digest>`, defined by `OCCURRENCE_ID_REGEX` in
-`src/serena/util/text_utils.py`; a caller must pass the id back whole. The report's complaint is
-twofold: ids arrive only inside rendered diff text, so a script cannot select occurrences
-programmatically; and when an id is refused, the error does not name the accepted form, so the
-caller guesses.
-
-The intended shape: `ReplacementOccurrence` reaches the caller as structured data (the REPL
-already has the dataclass and the select-subset path), and an id that does not match the regex
-produces an error naming the required `<path>:<index>@<digest>` form, including the digest
-length. Critical: it is what makes bulk edits scriptable rather than hand-copied.
-
 ## Project-wide diagnostics
 
 There is a per-file and a per-symbol diagnostics call, but no folder or glob variant, so a batch
@@ -158,14 +164,22 @@ filterable by severity and glob, not just concatenated.
 
 ## Truthful tool availability
 
-`is_tool_function_available` answered `False` for `lsp.get_diagnostics_for_symbol` where the
-method was enabled and worked, which makes any caller that gates on it wrong. The seam is
-`Agent.is_tool_function_available` (`src/serena/agent.py`) delegating to the REPL entrypoint
-(`src/serena/repl/repl.py`).
+`is_tool_function_available` was reported to answer `False` for `lsp.get_diagnostics_for_symbol`
+where the method was enabled and worked, which makes any caller that gates on it wrong. The seam
+is `Agent.is_tool_function_available` (`src/serena/agent.py`), delegating in the REPL interface to
+`SerenaReplEntrypoint.is_tool_function_available` (`src/serena/repl/repl.py`), which resolves the
+method's `corresponding_tool` metadata.
+
+Not reproducible in this checkout: the entrypoint path maps enabled methods to their tool classes
+correctly, and `test/serena/repl/test_repl.py::TestToolAvailability` now pins both directions (an
+optional method enabled through the API scope reports its tool as available; a method that was
+not included does not). The report may predate that code, or passed a method name where a tool
+class is expected — the method takes a `type[Tool]`, is not exposed to the REPL, and silently
+answers `False` for a string, which is the one plausible remaining defect here.
 
 The intended shape is what the name says: what is reported available is what can be called.
-Critical: it silently disables features that work, and the failure is invisible — a caller just
-never uses the method.
+Critical: if the mismatch is real it silently disables features that work — worth one probe in a
+live session before either fixing anything or dropping the entry.
 
 ## Project activation outside the initial project
 

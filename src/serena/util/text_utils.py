@@ -828,7 +828,7 @@ class MultiFileReplacement:
                 continue
             id_match = MultiFileContentReplacer.OCCURRENCE_ID_REGEX.match(oid)
             if id_match is None:
-                problems.append(f"{oid}: malformed id (expected '<path>:<index>@<digest>' as returned by a dry run)")
+                problems.append(f"{oid}: malformed id (expected '<path>:<index>@<16 hex digits>', exactly as returned by a dry run)")
             elif id_match.group("path") not in indices_by_path:
                 problems.append(f"{oid}: the pattern currently has no matches in this file")
             elif int(id_match.group("index")) not in indices_by_path[id_match.group("path")]:

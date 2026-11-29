@@ -81,6 +81,12 @@ def test_replace_in_files_refuses_implicit_whole_project_scope(api: EditApi, pro
     assert (Path(project.project_root) / "a.py").read_text(encoding="utf-8") == "x = foo(1)\ny = foo(2)\n"
 
 
+def test_replace_in_files_names_the_id_format_when_one_is_malformed(api: EditApi) -> None:
+    """A refused id must tell the caller what the accepted form is."""
+    with pytest.raises(ValueError, match=r"expected '<path>:<index>@<16 hex digits>'"):
+        api.replace_in_files("foo", "bar", mode="literal", relative_path=".", occurrence_ids=["a.py:0:deadbeef"])
+
+
 def test_replace_in_files_guard_failure_includes_preview(api: EditApi) -> None:
     with pytest.raises(ValueError, match="expected_count=1") as exc_info:
         api.replace_in_files("foo", "bar", mode="literal", relative_path=".", expected_count=1)

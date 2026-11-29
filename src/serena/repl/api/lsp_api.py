@@ -713,11 +713,33 @@ class LspApi(FacadeApi):
         self._get_project().ls_sync_file_system_changes()
 
         symbol_retriever = self._create_symbol_retriever()
+        grouped_diagnostics = GroupedDiagnostics()
+        self._collect_file_diagnostics(symbol_retriever, relative_path, start_line, end_line, min_severity, grouped_diagnostics)
+
+        return self._create_diagnostics(grouped_diagnostics, max_answer_chars)
+
+    def _collect_file_diagnostics(
+        self,
+        symbol_retriever: LanguageServerSymbolRetriever,
+        relative_path: str,
+        start_line: int,
+        end_line: int,
+        min_severity: int,
+        grouped_diagnostics: GroupedDiagnostics,
+    ) -> None:
+        """
+        Adds the diagnostics of one file to the given collection, attributed to the symbol containing each.
+
+        :param symbol_retriever: the retriever to use
+        :param relative_path: the relative path of the file to inspect
+        :param start_line: the first 0-based line to include
+        :param end_line: the last 0-based line to include, -1 for the end of the file
+        :param min_severity: minimum LSP severity to include
+        :param grouped_diagnostics: the collection to add to
+        """
         diagnostics = symbol_retriever.get_file_diagnostics(
             relative_file_path=relative_path, start_line=start_line, end_line=end_line, min_severity=min_severity
         )
-
-        grouped_diagnostics = GroupedDiagnostics()
         for diagnostic in diagnostics:
             diag_start = diagnostic["range"]["start"]
             owner_symbol = symbol_retriever.find_diagnostic_owner_symbol(
@@ -725,6 +747,48 @@ class LspApi(FacadeApi):
             )
             name_path = owner_symbol.get_name_path() if owner_symbol is not None else self.FILE_LEVEL_DIAGNOSTIC_BUCKET
             grouped_diagnostics.add(relative_path, name_path, diagnostic)
+
+    @facade_method(uses_project_server=True, optional=True)
+    def get_diagnostics_for_path(
+        self,
+        relative_path: str = ".",
+        paths_include_glob: str = "",
+        min_severity: int = 4,
+        max_answer_chars: int = -1,
+    ) -> LspDiagnostics:
+        """
+        Gets diagnostics for every file in a path, a directory or the whole project in ONE call.
+
+        Use it to check a batch of edits without falling back to the build: the diagnostics are those of the
+        active language server, i.e. a per-file view, and no substitute for the project's own lint gate.
+        Each file costs one diagnostics request, so scope the call with `relative_path` or a glob.
+
+        The result is grouped as `relative_path -> severity -> name_path -> diagnostics_results`. An empty
+        result means no diagnostics at or above `min_severity` were found.
+
+        :param relative_path: the file or directory to inspect; "." means the whole project
+        :param paths_include_glob: optional glob (relative to the project root, e.g. "src/**/*.c") restricting
+            which files are considered
+        :param min_severity: minimum LSP severity to include, where 1=Error, 2=Warning, 3=Information, 4=Hint.
+            Diagnostics with lower-or-equal numeric severity are returned.
+        :return: the grouped diagnostics for all considered files
+        """
+        self._get_project().validate_relative_path(relative_path)
+        self._get_project().ls_sync_file_system_changes()
+
+        symbol_retriever = self._create_symbol_retriever()
+        file_collection = (
+            self._get_project()
+            .create_file_collection(relative_path, code_files_only=True, skip_ignored_files=True)
+            .filter_glob(paths_include_glob or None, None)
+        )
+
+        grouped_diagnostics = GroupedDiagnostics()
+        for file_proxy in file_collection:
+            file_path = file_proxy.get_relative_path()
+            if not symbol_retriever.can_analyze_file(file_path):
+                continue
+            self._collect_file_diagnostics(symbol_retriever, file_path, 0, -1, min_severity, grouped_diagnostics)
 
         return self._create_diagnostics(grouped_diagnostics, max_answer_chars)
 

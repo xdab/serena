@@ -104,18 +104,6 @@ Partial application is worse than refusal for an agent, which cannot reliably se
 rename and will build on it. Critical: highest in this list after the hang, because silent
 corruption survives the session.
 
-## Project-wide diagnostics
-
-There is a per-file and a per-symbol diagnostics call, but no folder or glob variant, so a batch
-that wants to know whether its edits introduced warnings must shell out to a build or loop over
-files. Asked for: a project-wide (glob or folder) diagnostics call.
-
-Values to settle first: `make tidy`-style projects have their own gate and the LSP view is one
-translation unit at a time, so the call should be described as a faster hint, not as a
-replacement for the build. Critical: useful in any project whose gate is a whole-tree lint; this
-fork's token-frugality default (a 16 000-character answer ceiling) means the result needs to be
-filterable by severity and glob, not just concatenated.
-
 ## Truthful tool availability
 
 `is_tool_function_available` was reported to answer `False` for `lsp.get_diagnostics_for_symbol`

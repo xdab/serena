@@ -55,7 +55,7 @@ def test_facade_exposes_editing_operations(api: EditApi) -> None:
 
 
 def test_replace_in_files_dry_run_returns_inspectable_preview(api: EditApi, project: Project) -> None:
-    preview = api.replace_in_files("foo", "bar", mode="literal", dry_run=True)
+    preview = api.replace_in_files("foo", "bar", mode="literal", relative_path=".", dry_run=True)
     assert isinstance(preview, ReplacementPreview)
 
     # the occurrences are accessible from code
@@ -70,9 +70,20 @@ def test_replace_in_files_dry_run_returns_inspectable_preview(api: EditApi, proj
     assert (Path(project.project_root) / "a.py").read_text(encoding="utf-8") == "x = foo(1)\ny = foo(2)\n"
 
 
+def test_replace_in_files_refuses_implicit_whole_project_scope(api: EditApi, project: Project) -> None:
+    """An unscoped call must refuse rather than silently replace across every file of the project."""
+    with pytest.raises(ValueError, match="No scope given"):
+        api.replace_in_files("foo", "bar", mode="literal", dry_run=True)
+
+    with pytest.raises(ValueError, match="No scope given"):
+        api.replace_in_files("foo", "bar", mode="literal", paths_exclude_glob="b.py", dry_run=True)
+
+    assert (Path(project.project_root) / "a.py").read_text(encoding="utf-8") == "x = foo(1)\ny = foo(2)\n"
+
+
 def test_replace_in_files_guard_failure_includes_preview(api: EditApi) -> None:
     with pytest.raises(ValueError, match="expected_count=1") as exc_info:
-        api.replace_in_files("foo", "bar", mode="literal", expected_count=1)
+        api.replace_in_files("foo", "bar", mode="literal", relative_path=".", expected_count=1)
     assert "b.py" in str(exc_info.value)  # the listing of prospective changes is included
 
 
@@ -176,7 +187,7 @@ def test_replace_in_files_rejects_preview_selection_after_file_changes(
     api, _ = line_editing_api
     source = tmp_path / "a.py"
     source.write_text("a = foo()\nb = foo()\nc = foo()\n", encoding="utf-8")
-    preview = api.replace_in_files("foo", "bar", mode=mode, dry_run=True)
+    preview = api.replace_in_files("foo", "bar", mode=mode, relative_path=".", dry_run=True)
     assert isinstance(preview, ReplacementPreview)
     selected_id = preview.occurrences[1].occurrence_id
 
@@ -187,7 +198,9 @@ def test_replace_in_files_rejects_preview_selection_after_file_changes(
     assert isinstance(other_preview, ReplacementPreview)
 
     with pytest.raises(ValueError, match="NO changes were applied"):
-        api.replace_in_files("foo", "bar", mode=mode, occurrence_ids=[other_preview.occurrences[0].occurrence_id, selected_id])
+        api.replace_in_files(
+            "foo", "bar", mode=mode, relative_path=".", occurrence_ids=[other_preview.occurrences[0].occurrence_id, selected_id]
+        )
 
     assert source.read_text(encoding="utf-8") == updated_content
     assert other_source.read_text(encoding="utf-8") == "other = foo()\n"
@@ -199,12 +212,12 @@ def test_replace_in_files_applies_preview_selection_when_another_file_changes(
     api, _ = line_editing_api
     source = tmp_path / "a.py"
     source.write_text("a = foo()\nb = foo()\nc = foo()\n", encoding="utf-8")
-    preview = api.replace_in_files("foo", "bar", mode="literal", dry_run=True)
+    preview = api.replace_in_files("foo", "bar", mode="literal", relative_path=".", dry_run=True)
     assert isinstance(preview, ReplacementPreview)
     other_source = tmp_path / "b.py"
     other_source.write_text("other = foo()\n", encoding="utf-8")
 
-    api.replace_in_files("foo", "bar", mode="literal", occurrence_ids=[preview.occurrences[1].occurrence_id])
+    api.replace_in_files("foo", "bar", mode="literal", relative_path=".", occurrence_ids=[preview.occurrences[1].occurrence_id])
 
     assert source.read_text(encoding="utf-8") == "a = foo()\nb = bar()\nc = foo()\n"
     assert other_source.read_text(encoding="utf-8") == "other = foo()\n"
@@ -217,10 +230,10 @@ def test_replace_in_files_rejects_preview_selection_for_a_different_match_range(
     source = tmp_path / "a.py"
     original_content = "a = foo()\nb = foo()\n"
     source.write_text(original_content, encoding="utf-8")
-    preview = api.replace_in_files(r"(?<=a = )foo", "bar", mode="regex", dry_run=True)
+    preview = api.replace_in_files(r"(?<=a = )foo", "bar", mode="regex", relative_path=".", dry_run=True)
     assert isinstance(preview, ReplacementPreview)
 
     with pytest.raises(ValueError, match="NO changes were applied"):
-        api.replace_in_files(r"(?<=b = )foo", "bar", mode="regex", occurrence_ids=[preview.occurrences[0].occurrence_id])
+        api.replace_in_files(r"(?<=b = )foo", "bar", mode="regex", relative_path=".", occurrence_ids=[preview.occurrences[0].occurrence_id])
 
     assert source.read_text(encoding="utf-8") == original_content

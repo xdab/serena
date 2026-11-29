@@ -144,17 +144,6 @@ already has the dataclass and the select-subset path), and an id that does not m
 produces an error naming the required `<path>:<index>@<digest>` form, including the digest
 length. Critical: it is what makes bulk edits scriptable rather than hand-copied.
 
-## Scope of replace_in_files
-
-`ReplaceInFilesTool` documents `relative_path` as "only consider this file or directory (default:
-the whole project)", so omitting the scope silently targets every file in the index. The report
-calls that a hazard: an unscoped call is indistinguishable from a deliberate whole-project one.
-
-The intended shape: an unset scope refuses, or asks the caller to confirm the whole project
-explicitly. The documented protocol stays the same otherwise — dry run first, `expected_count`
-as the guard for a direct apply. Critical: a one-line default change with a large blast radius;
-worth doing before anyone writes a script against the current default.
-
 ## Project-wide diagnostics
 
 There is a per-file and a per-symbol diagnostics call, but no folder or glob variant, so a batch

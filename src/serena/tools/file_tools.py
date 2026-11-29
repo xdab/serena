@@ -200,7 +200,8 @@ class ReplaceInFilesTool(EditingToolWithDiagnostics, EditApiMixin):
         :param repl: the replacement string. In regex mode, backreferences to matched groups can be
             specified as $!1, $!2, etc.
         :param mode: either "literal" or "regex", specifying how `needle` is to be interpreted
-        :param relative_path: only consider this file or directory (default: the whole project)
+        :param relative_path: only consider this file or directory; "." means the whole project. Required
+            unless `paths_include_glob` scopes the search; there is no implicit whole-project default.
         :param paths_include_glob: optional glob (relative to the project root, e.g. "src/**/*.java")
             restricting which files are considered
         :param paths_exclude_glob: optional glob of files to exclude; takes precedence over the include glob

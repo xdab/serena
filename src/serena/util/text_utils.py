@@ -760,10 +760,19 @@ class MultiFileReplacement:
         :param needle: the string (mode "literal") or regular expression (mode "regex") to search for
         :param repl: the replacement string (may contain $!N backreferences in regex mode)
         :param mode: how `needle` is to be interpreted
-        :param relative_path: only consider this file or directory (default: the whole project)
+        :param relative_path: only consider this file or directory; "." means the whole project
         :param paths_include_glob: optional glob restricting which files are considered
         :param paths_exclude_glob: optional glob of files to exclude; takes precedence over the include glob
+        :raises ReplacementRejectedError: if neither `relative_path` nor `paths_include_glob` is given, since
+            the scope of a multi-file replacement is never implied
         """
+        if not (relative_path.strip() or paths_include_glob.strip()):
+            raise ReplacementRejectedError(
+                "No scope given - NO changes were applied. Pass relative_path ('.' for the whole project, "
+                "or a file/directory) or paths_include_glob; a multi-file replacement never defaults to all "
+                "files of the project, and paths_exclude_glob alone does not define a scope.",
+                show_prospective_changes=False,
+            )
         self._replacer = MultiFileContentReplacer(mode=mode)
         self._needle = needle
         self._repl = repl

@@ -102,15 +102,39 @@ server and may index, which far exceeds a typical MCP default of 60 s.
 ## Build, test, quality gates
 
 - Environment: `uv venv -p 3.13 && uv sync --extra dev` (see `CONTRIBUTING.md`).
-- Formatting and type checking: `poe format`, `poe type-check`.
+- Formatting and type checking: `poe lint` (checks only), `poe format` (rewrites all of
+  `src scripts test`), `poe type-check`; see "Change procedure" for the per-file invocation.
 - Tests: `pytest` (configuration in `pyproject.toml`; tests live in `test/`).
 - Tools can be exercised without an LLM via `scripts/demo_run_tools.py`.
 - A cheap end-to-end smoke test of an install is an MCP handshake over stdio:
   `initialize`, then `tools/list`, against `serena start-mcp-server` — it proves project
   activation and tool exposure without needing a client.
 
+## Change procedure
+
+- Make the change with file-editing tools rather than shell rewrites, and take the smallest
+  seam that expresses it: a facade method (`src/serena/repl/api/`), the tool wrapper
+  (`src/serena/tools/`), or the shared helper below both (`src/serena/util/`).
+- A behavior change ships with a test, and the docstrings that state the old behavior change with
+  it — tool and facade docstrings are the LLM's only specification, as are the mode prompts under
+  `src/serena/resources/config/modes/`.
+- Format and lint **only the touched files**: `ruff check --fix <paths>`, then `ruff format <paths>`.
+  `poe format` rewrites all of `src scripts test`, dragging unrelated upstream files into the diff.
+- Run `PATH="$PWD/.venv/bin:$PATH" poe type-check` and targeted `pytest` runs; the full suite is
+  unnecessary for a local change and pulls in language servers.
+- Prefer backend-independent tests: `test/serena/` mirrors `src/serena/`, and tests that need a
+  language server are marked and install one on first run. A change testable without an LSP should
+  be tested without one (e.g. `test/serena/repl/api/test_edit_api.py`).
+- Re-run the install command from "Build and install from source", since the tests exercise the
+  source tree but clients load the installed copy.
+- Commit only the paths touched, by name, and delete the corresponding `TODOS.md` entry — the file
+  holds candidate work only, so a landed item leaves it.
+
 ## Constraints and known traps
 
+- `poe` executes its tasks with the `simple` executor, so the venv must be on `PATH`:
+  `PATH="$PWD/.venv/bin:$PATH" poe type-check`. Otherwise `poe <task>` does not run the task (it
+  prints its help screen, or fails with "executable 'ty' could not be found").
 - `AGENTS.md` is **upstream-tracked**. This fork's version intentionally diverges; expect
   conflicts on `git pull upstream main` and resolve by keeping the local version. `CLAUDE.md` is
   a one-line `@AGENTS.md` include and needs no change.
